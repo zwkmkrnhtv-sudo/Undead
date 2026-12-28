@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UNDEAD — Horde Defense Prototype</title>
+<style>
+:root{--bg:#101713;--panel:rgba(13,22,18,.91);--line:#526b58;--text:#e7eee6;--muted:#a9b8aa;--accent:#b9d47a;--red:#d46b5e}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:Inter,system-ui,Segoe UI,Arial,sans-serif}
+#game{display:block;width:100vw;height:100vh;cursor:crosshair;background:#18231c}
+.hud{position:fixed;inset:0;pointer-events:none;padding:14px;display:flex;flex-direction:column;justify-content:space-between;text-shadow:0 2px 3px #000}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 13px;box-shadow:0 8px 25px #0005;backdrop-filter:blur(5px)}
+.brand{font-weight:900;letter-spacing:.16em;font-size:13px;color:var(--accent)}.sub{font-size:11px;color:var(--muted);margin-top:3px}.stats{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.stat{min-width:82px}.stat b{display:block;font-size:15px}.stat span{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.09em}
+.bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}.help{font-size:11px;line-height:1.65;color:#d4dfd3;max-width:440px}.status{font-size:12px;color:var(--accent);font-weight:700;min-height:18px}.health{width:180px;height:7px;background:#3a2825;border-radius:20px;overflow:hidden;margin-top:5px}.health i{display:block;height:100%;background:#c66c5c;width:100%;transition:width .15s}
+#overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(120deg,#09110ddd,#0b1713bb);z-index:5}.modal{width:min(560px,calc(100vw - 32px));padding:28px;border:1px solid #61745e;border-radius:16px;background:linear-gradient(145deg,#1d2b22,#101914);box-shadow:0 25px 90px #000a}.modal h1{font-size:36px;letter-spacing:.18em;margin:0;color:#d5e5ad}.modal h2{margin:0 0 8px;font-size:21px}.modal p{color:#c1cec0;line-height:1.55;font-size:14px}.modal button{background:#b9d47a;color:#152014;border:0;border-radius:8px;padding:12px 20px;font-weight:900;letter-spacing:.08em;cursor:pointer}.modal button:hover{filter:brightness(1.1)}.tag{display:inline-block;border:1px solid #63795d;border-radius:30px;padding:4px 9px;color:#d4e4ae;font-size:10px;letter-spacing:.1em;margin:12px 0 18px}.small{font-size:11px!important;color:#91a392!important}
+@media(max-width:650px){.top{flex-direction:column}.stats{justify-content:flex-start}.bottom{align-items:flex-start;flex-direction:column}.help{max-width:100%}.modal h1{font-size:28px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div class="hud">
+ <div class="top">
+  <div class="panel"><div class="brand">UNDEAD // FIELD TEST 001</div><div class="sub" id="phase">DAY 01 · SETTLEMENT PERIMETER</div></div>
+  <div class="stats">
+   <div class="panel stat"><span>Health</span><b id="healthText">100</b><div class="health"><i id="healthBar"></i></div></div>
+   <div class="panel stat"><span>Scrap</span><b id="scrap">24</b></div>
+   <div class="panel stat"><span>Ammo</span><b id="ammo">18 / 72</b></div>
+   <div class="panel stat"><span>Horde</span><b id="wave">01 · 00:55</b></div>
+  </div>
+ </div>
+ <div class="bottom">
+  <div class="panel help"><div class="status" id="status">PERIMETER QUIET — SCAVENGE AND PREPARE</div>WASD move · Mouse aim · Left click fire · Space kick · B build barricade · E scavenge nearby crate · R reload · Shift sprint · P pause</div>
+  <div class="panel help" style="text-align:right">OBJECTIVE<br><b id="objective">Prepare for the first horde.</b><br><span id="clock">DAYLIGHT</span></div>
+ </div>
+</div>
+<div id="overlay"><div class="modal"><div class="brand">SURVIVAL SYSTEMS // ONLINE</div><h1>UNDEAD</h1><div class="tag">HORDE DEFENSE · PROTOTYPE 0.1</div><h2>Hold the perimeter.</h2><p>A small playable test of the game we're designing. Scavenge scrap, build barricades and survive the incoming horde. This is an early prototype: the world, models and systems will grow over time.</p><p><b>Controls:</b> WASD move · Mouse aim · Click shoot · Space kick · B build · E scavenge · R reload · Shift sprint</p><button id="start">START FIELD TEST</button><p class="small">Tip: crates glow amber. Build mode places a barricade at your cursor for 8 scrap.</p></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
+function resize(){W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+const keys={},mouse={x:W/2,y:H/2,down:false};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault();if(e.key.toLowerCase()==='p'&&started)paused=!paused;if(e.key.toLowerCase()==='b'&&started){buildMode=!buildMode;message=buildMode?'BUILD MODE: click a clear spot to place a barricade (8 scrap).':'Build mode cancelled.'}if(e.key.toLowerCase()==='r'&&started)reload()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+canvas.addEventListener('mousemove',e=>{const r=canvas.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top});
+canvas.addEventListener('mousedown',e=>{if(e.button===0){mouse.down=true;if(started&&buildMode)placeBarricade()}});addEventListener('mouseup',()=>mouse.down=false);
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+const ui=id=>document.getElementById(id);
+let started=false,paused=false,gameOver=false,buildMode=false,message='PERIMETER QUIET — SCAVENGE AND PREPARE',messageTimer=0;
+const world={w:2200,h:1600};
+const player={x:1100,y:800,r:14,hp:100,speed:190,scrap:24,ammo:18,reserve:72,reloading:0,fireCd:0,kickCd:0,invuln:0,angle:0};
+let zombies=[],bullets=[],barricades=[],crates=[],particles=[];
+let elapsed=0,day=1,wave=1,nextHorde=55,hordeActive=false,hordeLeft=0,spawnTimer=0,night=false,kills=0;
+const rand=(a,b)=>a+Math.random()*(b-a),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+for(let i=0;i<34;i++)crates.push({x:rand(180,2020),y:rand(150,1450),taken:false});
+function say(s){message=s;messageTimer=3.5;ui('status').textContent=s}
+function worldToScreen(x,y){return{x:x-player.x+W/2,y:y-player.y+H/2}}
+function screenToWorld(x,y){return{x:x+player.x-W/2,y:y+player.y-H/2}}
+function spawnZombie(x,y,kind='walker'){const z={x,y,vx:0,vy:0,r:kind==='bruiser'?17:13,hp:kind==='runner'?48:kind==='bruiser'?95:65,max:kind==='runner'?48:kind==='bruiser'?95:65,kind,knock:0,down:0,attack:rand(.3,1),speed:kind==='runner'?92:kind==='bruiser'?35:48,damage:kind==='bruiser'?15:8,flash:0,scuffed:0};zombies.push(z)}
+function spawnFromEdge(kind){let side=Math.floor(rand(0,4)),x=side===0?rand(0,world.w):side===1?0:side===2?world.w:rand(0,world.w),y=side===0?0:side===1?rand(0,world.h):side===2?rand(0,world.h):world.h;spawnZombie(x,y,kind)}
+for(let i=0;i<12;i++)spawnZombie(rand(300,1900),rand(250,1350));
+function reload(){if(player.reloading<=0&&player.ammo<18&&player.reserve>0){player.reloading=1.15;say('RELOADING…')}}
+function placeBarricade(){if(player.scrap<8){say('NOT ENOUGH SCRAP — NEED 8');return}const p=screenToWorld(mouse.x,mouse.y);if(dist(p,player)<48){say('TOO CLOSE TO PLAYER');return}if(barricades.some(b=>Math.hypot(b.x-p.x,b.y-p.y)<45)){say('TOO CLOSE TO ANOTHER BARRICADE');return}barricades.push({x:clamp(p.x,30,world.w-30),y:clamp(p.y,30,world.h-30),hp:180,max:180});player.scrap-=8;buildMode=false;say('BARRICADE CONSTRUCTED')}
+function scavenge(){let c=crates.filter(c=>!c.taken&&dist(c,player)<58).sort((a,b)=>dist(a,player)-dist(b,player))[0];if(!c){say('NO SUPPLY CRATE NEARBY');return}c.taken=true;let n=Math.floor(rand(7,15));player.scrap+=n;say('SCAVENGED +'+n+' SCRAP');}
+addEventListener('keydown',e=>{if(e.key.toLowerCase()==='e'&&started&&!paused)scavenge()});
+function shoot(){if(player.reloading>0||player.ammo<=0){if(player.ammo<=0)reload();return}if(player.fireCd>0)return;player.ammo--;player.fireCd=.23;const a=player.angle+rand(-.035,.035),sx=player.x+Math.cos(a)*17,sy=player.y+Math.sin(a)*17;bullets.push({x:sx,y:sy,vx:Math.cos(a)*760,vy:Math.sin(a)*760,life:.85,damage:32,r:3});for(let i=0;i<3;i++)particles.push({x:sx,y:sy,vx:rand(-35,35),vy:rand(-35,35),life:.16,color:'#f3d28a',r:rand(1,3)})}
+function kick(){if(player.kickCd>0)return;player.kickCd=.65;let target=null,best=58;for(const z of zombies){let d=dist(z,player),a=Math.atan2(z.y-player.y,z.x-player.x),diff=Math.atan2(Math.sin(a-player.angle),Math.cos(a-player.angle));if(d<best&&Math.abs(diff)<.95){best=d;target=z}}if(target){const a=Math.atan2(target.y-player.y,target.x-player.x);target.vx+=Math.cos(a)*390;target.vy+=Math.sin(a)*390;target.hp-=22;target.down=.85;target.flash=.18;target.scuffed=Math.min(1,target.scuffed+.3);if(target.hp<=0)killZombie(target);say('KICK IMPACT')}else say('KICK')}
+function killZombie(z){z.dead=true;kills++;if(Math.random()<.18)crates.push({x:z.x,y:z.y,taken:false})}
+function update(dt){if(!started||paused||gameOver)return;elapsed+=dt;player.fireCd=Math.max(0,player.fireCd-dt);player.kickCd=Math.max(0,player.kickCd-dt);player.invuln=Math.max(0,player.invuln-dt);if(player.reloading>0){player.reloading-=dt;if(player.reloading<=0){let take=Math.min(18-player.ammo,player.reserve);player.ammo+=take;player.reserve-=take;say('RELOADED')}}
+ let mx=(keys.d?1:0)-(keys.a?1:0),my=(keys.s?1:0)-(keys.w?1:0),len=Math.hypot(mx,my)||1;let speed=player.speed*(keys.shift?1.45:1);player.x=clamp(player.x+mx/len*speed*dt,20,world.w-20);player.y=clamp(player.y+my/len*speed*dt,20,world.h-20);let aim=screenToWorld(mouse.x,mouse.y);player.angle=Math.atan2(aim.y-player.y,aim.x-player.x);if(mouse.down&&!buildMode)shoot();if(keys[' '])kick();
+ if(elapsed>=nextHorde&&!hordeActive){hordeActive=true;hordeLeft=wave===1?28:Math.min(90,28+wave*8);spawnTimer=0;say('HORDE INBOUND — HOLD THE PERIMETER!');}
+ if(hordeActive){spawnTimer-=dt;if(spawnTimer<=0&&hordeLeft>0){let kind=Math.random()<Math.min(.24,.08+wave*.015)?'runner':Math.random()<.08?'bruiser':'walker';spawnFromEdge(kind);hordeLeft--;spawnTimer=Math.max(.12,.75-wave*.045)}if(hordeLeft<=0&&zombies.filter(z=>!z.dead).length===0){hordeActive=false;wave++;day++;nextHorde=elapsed+58;say('HORDE CLEARED — PERIMETER SECURE');player.scrap+=12}}
+ night=(elapsed%90)>58; if(!hordeActive&&zombies.filter(z=>!z.dead).length<14&&Math.random()<dt*.55)spawnFromEdge(Math.random()<.12?'runner':'walker');
+ for(const b of bullets){b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;for(const z of zombies){if(z.dead)continue;if(Math.hypot(z.x-b.x,z.y-b.y)<z.r+5){z.hp-=b.damage;z.vx+=b.vx*.12;z.vy+=b.vy*.12;z.flash=.13;z.scuffed=Math.min(1,z.scuffed+.22);if(z.hp<=0)killZombie(z);b.life=0;break}}}bullets=bullets.filter(b=>b.life>0);
+ for(const z of zombies){if(z.dead)continue;z.flash=Math.max(0,z.flash-dt);if(z.down>0){z.down-=dt;z.x+=z.vx*dt;z.y+=z.vy*dt;z.vx*=Math.pow(.08,dt);z.vy*=Math.pow(.08,dt);continue}let dx=player.x-z.x,dy=player.y-z.y,d=Math.hypot(dx,dy)||1;let tx=dx/d,ty=dy/d;let targetB=null,bd=9999;for(const b of barricades){let dd=Math.hypot(b.x-z.x,b.y-z.y);if(dd<bd&&dd<d+35){bd=dd;targetB=b}}if(targetB&&bd<d){tx=(targetB.x-z.x)/(bd||1);ty=(targetB.y-z.y)/(bd||1);if(bd<25){targetB.hp-=z.damage*dt*1.6;tx=0;ty=0}}else if(d<27){tx=0;ty=0;z.attack-=dt;if(z.attack<=0&&player.invuln<=0){player.hp-=z.damage;player.invuln=.65;z.attack=1.05;say('YOU ARE TAKING DAMAGE')}}z.vx+=(tx*z.speed-z.vx)*Math.min(1,dt*3);z.vy+=(ty*z.speed-z.vy)*Math.min(1,dt*3);z.x+=z.vx*dt;z.y+=z.vy*dt;
+ for(const other of zombies){if(other===z||other.dead)continue;let ox=z.x-other.x,oy=z.y-other.y,dd=Math.hypot(ox,oy);if(dd>0&&dd<z.r+other.r){z.x+=ox/dd*.5;z.y+=oy/dd*.5}}
+ }
+ zombies=zombies.filter(z=>!z.dead);barricades=barricades.filter(b=>b.hp>0);particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt});particles=particles.filter(p=>p.life>0);
+ if(player.hp<=0){player.hp=0;gameOver=true;ui('overlay').style.display='grid';ui('overlay').innerHTML='<div class="modal"><div class="brand">FIELD TEST // FAILED</div><h2>THE PERIMETER FELL</h2><p>You survived '+Math.floor(elapsed)+' seconds and eliminated '+kills+' infected.</p><button onclick="location.reload()">TRY AGAIN</button></div>'}
+ if(messageTimer>0){messageTimer-=dt;if(messageTimer<=0)ui('status').textContent=hordeActive?'HORDE ACTIVE — DEFEND THE SETTLEMENT':'PERIMETER QUIET — SCAVENGE AND PREPARE';}
+ updateUI();}
+function updateUI(){ui('healthText').textContent=Math.ceil(player.hp);ui('healthBar').style.width=player.hp+'%';ui('scrap').textContent=player.scrap;ui('ammo').textContent=player.ammo+' / '+player.reserve;let remaining=Math.max(0,Math.ceil(nextHorde-elapsed));ui('wave').textContent=String(wave).padStart(2,'0')+' · '+(hordeActive?'ACTIVE':String(Math.floor(remaining/60)).padStart(2,'0')+':'+String(remaining%60).padStart(2,'0'));ui('phase').textContent=(night?'NIGHT':'DAY')+' '+String(day).padStart(2,'0')+' · SETTLEMENT PERIMETER';ui('clock').textContent=night?'NIGHTFALL · VISIBILITY REDUCED':'DAYLIGHT · SCAVENGE WINDOW';ui('objective').textContent=hordeActive?'Survive the remaining infected.':'Prepare for the next horde.'}
+function polygon(points,fill,stroke){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.stroke()}}
+function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle=night?'#111b19':'#26372b';ctx.fillRect(0,0,W,H);let ox=W/2-player.x,oy=H/2-player.y;
+ // stylized diamond ground grid
+ const tile=72,startX=Math.floor((player.x-W/2)/tile)*tile-100,startY=Math.floor((player.y-H/2)/tile)*tile-100;
+ for(let x=startX;x<player.x+W/2+150;x+=tile){for(let y=startY;y<player.y+H/2+150;y+=tile){let sx=x+ox,sy=y+oy;polygon([[sx,sy-18],[sx+36,sy],[sx,sy+18],[sx-36,sy]],((Math.floor(x/tile)+Math.floor(y/tile))%2===0?'#2b3c2e':'#29392c'),'#354a37');}}
+ // scenery patches
+ for(let i=0;i<24;i++){let x=(i*317%world.w),y=(i*191%world.h),s=worldToScreen(x,y);if(s.x>-40&&s.x<W+40&&s.y>-40&&s.y<H+40){ctx.fillStyle='#1d2b22';ctx.beginPath();ctx.ellipse(s.x,s.y,18,8,0,0,Math.PI*2);ctx.fill();}}
+ // crates
+ for(const c of crates){if(c.taken)continue;let s=worldToScreen(c.x,c.y);ctx.fillStyle='#d5a85c';ctx.fillRect(s.x-10,s.y-9,20,17);ctx.strokeStyle='#694b2d';ctx.strokeRect(s.x-10,s.y-9,20,17);ctx.fillStyle='#f0d08a';ctx.fillRect(s.x-2,s.y-9,4,17)}
+ // barricades
+ for(const b of barricades){let s=worldToScreen(b.x,b.y);ctx.fillStyle='#0005';ctx.fillRect(s.x-22,s.y+8,44,7);ctx.fillStyle='#806746';ctx.fillRect(s.x-22,s.y-9,44,16);ctx.fillStyle='#b18b5c';for(let i=-16;i<=16;i+=11)ctx.fillRect(s.x+i,s.y-11,4,19);ctx.fillStyle='#3b3024';ctx.fillRect(s.x-22,s.y+8,44,3);ctx.fillStyle='#a5b88b';ctx.fillRect(s.x-20,s.y-17,40*clamp(b.hp/b.max,0,1),3)}
+ // entities depth sorted
+ const entities=[...zombies.map(z=>({y:z.y,type:'z',o:z})),{y:player.y,type:'p',o:player}].sort((a,b)=>a.y-b.y);
+ for(const ent of entities){const o=ent.o,s=worldToScreen(o.x,o.y);if(s.x<-60||s.x>W+60||s.y<-60||s.y>H+60)continue;if(ent.type==='z'){ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(s.x,s.y+11,o.r*1.1,6,0,0,Math.PI*2);ctx.fill();ctx.save();ctx.translate(s.x,s.y);if(o.down>0)ctx.rotate(.95);ctx.fillStyle=o.flash>0?'#e7d2a0':o.kind==='runner'?'#9b9d76':o.kind==='bruiser'?'#777c65':'#818b70';ctx.beginPath();ctx.ellipse(0,0,o.r*.72,o.r*1.05,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#b3b69a';ctx.beginPath();ctx.arc(0,-o.r*.72,o.r*.48,0,Math.PI*2);ctx.fill();ctx.fillStyle='#303c31';ctx.fillRect(-o.r*.55,-o.r*.2,o.r*1.1,4);if(o.scuffed>.15){ctx.strokeStyle='#3f493b';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-5,-4);ctx.lineTo(3,3);ctx.stroke()}ctx.restore();if(o.hp<o.max){ctx.fillStyle='#263128';ctx.fillRect(s.x-13,s.y-o.r-15,26,3);ctx.fillStyle='#c37a62';ctx.fillRect(s.x-13,s.y-o.r-15,26*clamp(o.hp/o.max,0,1),3)}}else{ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(s.x,s.y+12,14,6,0,0,Math.PI*2);ctx.fill();ctx.fillStyle=player.invuln>0?'#f0c4a0':'#c4c9b8';ctx.beginPath();ctx.ellipse(s.x,s.y,10,14,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#35483d';ctx.beginPath();ctx.arc(s.x,s.y-8,8,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#d6dfc7';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(s.x,s.y);ctx.lineTo(s.x+Math.cos(player.angle)*19,s.y+Math.sin(player.angle)*19);ctx.stroke();}}
+ // bullets and particles
+ for(const b of bullets){let s=worldToScreen(b.x,b.y);ctx.fillStyle='#f6d58a';ctx.beginPath();ctx.arc(s.x,s.y,b.r,0,Math.PI*2);ctx.fill()}for(const p of particles){let s=worldToScreen(p.x,p.y);ctx.globalAlpha=clamp(p.life/.16,0,1);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(s.x,s.y,p.r,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}
+ // aim marker and build preview
+ ctx.strokeStyle=buildMode?'#c5e28a':'#d7e1c8aa';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(mouse.x,mouse.y,buildMode?16:7,0,Math.PI*2);ctx.stroke();if(buildMode){ctx.fillStyle='#b9d47a55';ctx.fillRect(mouse.x-20,mouse.y-7,40,14)}
+ // vignette and night tint
+ const g=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.18,W/2,H/2,Math.max(W,H)*.72);g.addColorStop(0,'#0000');g.addColorStop(1,'#02080588');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);if(night){ctx.fillStyle='#07132644';ctx.fillRect(0,0,W,H)}
+ if(paused){ctx.fillStyle='#06100c99';ctx.fillRect(0,0,W,H);ctx.fillStyle='#e7eee6';ctx.font='bold 30px system-ui';ctx.textAlign='center';ctx.fillText('PAUSED',W/2,H/2)}
+}
+let last=performance.now();function loop(now){let dt=Math.min(.033,(now-last)/1000);last=now;update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+ui('start').addEventListener('click',()=>{started=true;ui('overlay').style.display='none';say('FIELD TEST STARTED — SCAVENGE AND PREPARE')});
+})();
+</script>
+</body></html>
